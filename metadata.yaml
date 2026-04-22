@@ -1,6 +1,6 @@
 name: astrbot_plugin_mydeen
 display_name: Mydeen Family Context
 desc: Multi-member family context for the Mydeen household — Zara persona, per-member system prompts, role-based tool access, approval-based registration, async job polling, Trilium sync, and external webhook notifications.
-version: v0.2.0
+version: v0.3.0
 author: Asik Mydeen
 repo: https://github.com/AsikMydeen/astrbot_plugin_mydeen

@@ -27,10 +27,18 @@ from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star, register
 from astrbot.core.agent.tool import FunctionTool
 
+import asyncio
+
 from .family_store import VALID_ROLES, FamilyStore
 from .jobs import JobPoller, JobsMixin
 from .persona import build_persona_prompt
 from .tool_policy import filter_tools_for_role, inject_member_param
+from .trilium_sync import (
+    MemoryMCPClient,
+    TriliumClient,
+    TriliumMixin,
+    sync_trilium_to_memory,
+)
 
 PLUGIN_DATA_DIR = Path(os.environ.get("ASTRBOT_DATA_DIR", "/AstrBot/data")) / "plugin_data" / "mydeen"
 
@@ -38,10 +46,10 @@ PLUGIN_DATA_DIR = Path(os.environ.get("ASTRBOT_DATA_DIR", "/AstrBot/data")) / "p
 @register(
     "astrbot_plugin_mydeen",
     "Asik Mydeen",
-    "Mydeen family context — Zara persona, per-member prompts, role-based tools, approval registration, async job polling.",
-    "v0.2.0",
+    "Mydeen family context — Zara persona, per-member prompts, role-based tools, approval registration, async job polling, Trilium sync.",
+    "v0.3.0",
 )
-class MydeenPlugin(JobsMixin, Star):
+class MydeenPlugin(JobsMixin, TriliumMixin, Star):
     def __init__(self, context: Context):
         super().__init__(context)
         self.store = FamilyStore(PLUGIN_DATA_DIR)
@@ -50,18 +58,44 @@ class MydeenPlugin(JobsMixin, Star):
         # We keep the first message so we can reply to it after approval.
         self._pending: dict[str, dict] = {}
         self._jobs = JobPoller(context)
+        self._trilium = TriliumClient()
+        self._memory_mcp = MemoryMCPClient()
+        self._last_user_message: dict[str, str] = {}
+        self._trilium_sync_task: asyncio.Task | None = None
         logger.info(
-            f"[mydeen] loaded with {len(self.store.all())} members; owner_id={self.store.owner_id()}"
+            f"[mydeen] loaded with {len(self.store.all())} members; "
+            f"owner_id={self.store.owner_id()}; "
+            f"trilium={'on' if self._trilium.enabled else 'off'}; "
+            f"memory_mcp={'on' if self._memory_mcp.enabled else 'off'}"
         )
 
     async def initialize(self):
-        pass
+        # Start the Trilium → memory-mcp sync loop
+        if self._trilium.enabled and self._memory_mcp.enabled:
+            self._trilium_sync_task = asyncio.create_task(
+                sync_trilium_to_memory(self._trilium, self._memory_mcp)
+            )
+            logger.info("[mydeen] Trilium → memory-mcp sync loop started")
 
     async def terminate(self):
+        if self._trilium_sync_task is not None:
+            self._trilium_sync_task.cancel()
+            try:
+                await self._trilium_sync_task
+            except (asyncio.CancelledError, Exception):
+                pass
         try:
             await self._jobs.close()
         except Exception as exc:
             logger.debug(f"[mydeen] jobs.close failed: {exc}")
+        try:
+            await self._trilium.close()
+        except Exception as exc:
+            logger.debug(f"[mydeen] trilium.close failed: {exc}")
+        try:
+            await self._memory_mcp.close()
+        except Exception as exc:
+            logger.debug(f"[mydeen] memory_mcp.close failed: {exc}")
 
     # ------------------------------------------------------------------
     # Helpers
