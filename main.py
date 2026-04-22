@@ -28,6 +28,7 @@ from astrbot.api.star import Context, Star, register
 from astrbot.core.agent.tool import FunctionTool
 
 from .family_store import VALID_ROLES, FamilyStore
+from .jobs import JobPoller, JobsMixin
 from .persona import build_persona_prompt
 from .tool_policy import filter_tools_for_role, inject_member_param
 
@@ -37,10 +38,10 @@ PLUGIN_DATA_DIR = Path(os.environ.get("ASTRBOT_DATA_DIR", "/AstrBot/data")) / "p
 @register(
     "astrbot_plugin_mydeen",
     "Asik Mydeen",
-    "Mydeen family context — Zara persona, per-member prompts, role-based tools, approval registration.",
-    "v0.1.0",
+    "Mydeen family context — Zara persona, per-member prompts, role-based tools, approval registration, async job polling.",
+    "v0.2.0",
 )
-class MydeenPlugin(Star):
+class MydeenPlugin(JobsMixin, Star):
     def __init__(self, context: Context):
         super().__init__(context)
         self.store = FamilyStore(PLUGIN_DATA_DIR)
@@ -48,6 +49,7 @@ class MydeenPlugin(Star):
         #   { pending_user_id: {"name": str, "first_message": str} }
         # We keep the first message so we can reply to it after approval.
         self._pending: dict[str, dict] = {}
+        self._jobs = JobPoller(context)
         logger.info(
             f"[mydeen] loaded with {len(self.store.all())} members; owner_id={self.store.owner_id()}"
         )
@@ -56,7 +58,10 @@ class MydeenPlugin(Star):
         pass
 
     async def terminate(self):
-        pass
+        try:
+            await self._jobs.close()
+        except Exception as exc:
+            logger.debug(f"[mydeen] jobs.close failed: {exc}")
 
     # ------------------------------------------------------------------
     # Helpers

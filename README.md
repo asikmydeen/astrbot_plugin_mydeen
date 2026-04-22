@@ -56,7 +56,20 @@ Family members live in `/AstrBot/data/plugin_data/mydeen/family_members.json` (i
 
 ## Status
 
-- [x] Module 1 — family context + Zara persona + role-based tool filtering (this repo)
-- [ ] Module 2 — async job polling for predict/research/crew
+- [x] Module 1 — family context + Zara persona + role-based tool filtering
+- [x] Module 2 — async job polling for predict/research/crew/plan (v0.2.0)
 - [ ] Module 3 — Trilium bi-directional sync
 - [ ] Module 4 — external notification webhook (PR/Retry buttons)
+
+### Module 2 — async jobs
+
+Any agent-mcp tool that returns a `job_<hex>` token (research, predict, plan, crew_feature, crew_bugfix, crew_audit, agent_run, tutor_solve, career_eval, career_scan) is auto-tracked. Every 15 seconds the plugin polls `https://agent-platform.asikmydeen.com/jobs/<id>` until it finishes or times out at 25 minutes. When done, the result is pushed into the chat where the user started it.
+
+Additional env vars for Module 2:
+
+| Var | Required | Purpose |
+|---|---|---|
+| `AGENT_PLATFORM_URL` | no | Defaults to `https://agent-platform.asikmydeen.com` |
+| `AGENT_PLATFORM_TOKEN` | yes for polling | Bearer token for `/jobs/<id>` endpoint |
+
+Extra command: `/job` (list pending) and `/job <id>` (check one).
