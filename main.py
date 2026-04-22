@@ -277,26 +277,55 @@ class MydeenPlugin(JobsMixin, TriliumMixin, Star):
 
     @filter.command("addmember")
     async def cmd_addmember(self, event: AstrMessageEvent):
-        """Register a family member. Usage: /addmember <user_id> <name> <role>."""
+        """Register a family member. Usage: /addmember <user_id> <name> <role>.
+
+        Bootstrap shortcut: on a fresh install with no owner yet, you can just
+        run `/addmember` from your own chat and it'll claim the owner seat as
+        "Asik" automatically. From then on, you (the owner) add others with the
+        full three-argument form.
+        """
         text = (event.message_str or "").strip()
         parts = text.split(maxsplit=3)
-        # parts = ["/addmember", "<id>", "<name>", "<role>"]
+        owner_id = self.store.owner_id()
+
+        # Bootstrap mode: no owner yet. Any shape of /addmember claims owner.
+        if owner_id is None:
+            sender_id = self._sender_id(event)
+            if len(parts) >= 4:
+                target_id, name, role = parts[1], parts[2], parts[3].lower()
+            elif len(parts) == 3:
+                # /addmember <id> <name>  →  auto-role owner
+                target_id, name, role = parts[1], parts[2], "owner"
+            elif len(parts) == 2:
+                # /addmember <id>  →  auto-name Asik, auto-role owner
+                target_id, name, role = parts[1], "Asik", "owner"
+            else:
+                # bare /addmember  →  caller becomes owner Asik
+                target_id, name, role = sender_id, "Asik", "owner"
+            if role not in VALID_ROLES:
+                yield event.plain_result(
+                    f"Invalid role {role!r}. Must be one of: {', '.join(sorted(VALID_ROLES))}"
+                )
+                return
+            self.store.upsert(target_id, name, role)
+            yield event.plain_result(
+                f"Bootstrapped: {name} ({role}) registered with id {target_id}.\n"
+                "From now on /addmember requires the full form: "
+                "/addmember <user_id> <name> <role>"
+            )
+            return
+
+        # Post-bootstrap: full form required, owner-only.
+        if not self._is_owner(event):
+            yield event.plain_result("That command is for Asik.")
+            return
         if len(parts) < 4:
             yield event.plain_result(
                 "Usage: /addmember <user_id> <name> <role>\n"
                 "role must be one of: owner, parent, child"
             )
             return
-
-        _, target_id, name, role = parts[0], parts[1], parts[2], parts[3].lower()
-
-        # Bootstrap: if there is no owner yet, the first `/addmember` call is
-        # allowed regardless of sender — whoever runs it claims the seat.
-        owner_id = self.store.owner_id()
-        if owner_id and not self._is_owner(event):
-            yield event.plain_result("That command is for Asik.")
-            return
-
+        target_id, name, role = parts[1], parts[2], parts[3].lower()
         if role not in VALID_ROLES:
             yield event.plain_result(f"role must be one of: {', '.join(sorted(VALID_ROLES))}")
             return
@@ -353,9 +382,11 @@ class MydeenPlugin(JobsMixin, TriliumMixin, Star):
         sender_id = self._sender_id(event)
         m = self.store.get(sender_id)
         if not m:
+            hint = "Ask Asik to run: /addmember " + sender_id + " <your_name> <role>"
+            if self.store.owner_id() is None:
+                hint = "No owner registered yet. Run: /addmember (no args — you'll be owner Asik)."
             yield event.plain_result(
-                f"Not registered. Your platform id is: {sender_id}\n"
-                "Ask Asik to run: /addmember " + sender_id + " <your_name> <role>"
+                f"Not registered. Your platform id is: {sender_id}\n{hint}"
             )
             return
         bio = f"\nBio: {m['bio']}" if m.get("bio") else ""
